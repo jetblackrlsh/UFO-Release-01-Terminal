@@ -1,4 +1,8 @@
 const LIVE_CSV_URL = "https://www.war.gov/Portals/1/Interactive/2026/UFO/uap-data.csv";
+const CATALOG_SOURCES = [
+  { label: "WAR.gov", url: LIVE_CSV_URL },
+  { label: "PURSUE catalog mirror", url: "https://raw.githubusercontent.com/abigailhaddad/ufo-releases/main/data/uap-csv.csv" },
+];
 
 let payload = window.UFO_RELEASE_DATA;
 let records = [];
@@ -93,6 +97,9 @@ function parseCSV(csvText) {
 function rowsToObjects(csvText) {
   const rows = parseCSV(csvText).filter((row) => row.some(Boolean));
   const headers = rows.shift() || [];
+  if (!["Title", "Release Date", "Description Blurb", "PDF | Image Link"].every((header) => headers.includes(header))) {
+    throw new Error("Unexpected PURSUE CSV headers");
+  }
   return rows.map((row) =>
     headers.reduce((record, header, index) => {
       if (header) record[header] = row[index] || "";
@@ -117,8 +124,9 @@ function buildPayloadFromCsv(csvText, sourceUrl = LIVE_CSV_URL) {
 function normalizeSourceRecord(row, id) {
   const originalTitle = cleanValue(row.Title, `PURSUE record ${id}`);
   const fileType = normalizeFileType(row.Type, row["PDF | Image Link"]);
-  const dvidsVideoId = cleanValue(row["DVIDS Video ID"]);
-  const fileUrl = cleanValue(row["PDF | Image Link"]);
+  const videoId = cleanValue(row["DVIDS Video ID"]);
+  const dvidsVideoId = /^\d+$/.test(videoId) ? videoId : "";
+  const fileUrl = httpsUrl(row["PDF | Image Link"]);
   const actionUrl = getActionUrl(fileType, dvidsVideoId, fileUrl);
   const actionSource = getActionSource(fileType, dvidsVideoId, actionUrl);
   const descriptiveTitle = createDescriptiveTitle(originalTitle, row["Video Title"]);
@@ -139,7 +147,7 @@ function normalizeSourceRecord(row, id) {
     fileUrl,
     actionUrl,
     actionSource,
-    thumbnailUrl: cleanValue(row["Modal Image"]),
+    thumbnailUrl: httpsUrl(row["Modal Image"]),
     imageAltText: cleanValue(row["Image Alt Text"]),
     imageVirin: cleanValue(row["Image VIRIN"]),
     descriptiveTitle,
@@ -154,6 +162,11 @@ function cleanValue(value, fallback = "") {
     .replace(/\s+/g, " ")
     .trim();
   return clean || fallback;
+}
+
+function httpsUrl(value) {
+  const url = cleanValue(value);
+  return /^https:\/\//i.test(url) ? url : "";
 }
 
 function normalizeFileType(type, url) {
@@ -319,26 +332,44 @@ function buildControls() {
   els.locationFilter.value = state.location;
 }
 
+function releaseTimestamp(value) {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(value);
+  if (!match) return 0;
+  const [, month, day, year] = match;
+  return Date.UTC(Number(year.length === 2 ? `20${year}` : year), Number(month) - 1, Number(day));
+}
+
+function latestRelease(catalog) {
+  return Math.max(0, ...catalog.records.map((record) => releaseTimestamp(record.releaseDate)));
+}
+
+function catalogStatus(catalog, label) {
+  const date = new Date(latestRelease(catalog)).toLocaleDateString("en-US", { timeZone: "UTC" });
+  return `${label} · ${catalog.total} records · Latest indexed release: ${date}`;
+}
+
 async function refreshFromLiveCsv() {
-  if (els.dataStatus) els.dataStatus.textContent = "Checking WAR.gov for the latest release data...";
+  const responses = await Promise.allSettled(CATALOG_SOURCES.map(async ({ label, url }) => {
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error(`${label} returned ${response.status}`);
+    return { label, catalog: buildPayloadFromCsv(await response.text(), url) };
+  }));
 
-  try {
-    const response = await fetch(LIVE_CSV_URL, { cache: "no-store" });
-    if (!response.ok) throw new Error(`WAR.gov CSV returned ${response.status}`);
-
-    const csvText = await response.text();
-    const livePayload = buildPayloadFromCsv(csvText);
-    if (livePayload.total < payload.total) {
-      throw new Error(`live CSV had fewer records than the bundled snapshot (${livePayload.total} < ${payload.total})`);
-    }
-
-    hydrateData(livePayload, `Live WAR.gov CSV loaded: ${livePayload.total} records.`);
-    render();
-  } catch (error) {
-    if (els.dataStatus) {
-      els.dataStatus.textContent = `Bundled snapshot in use; live refresh unavailable (${error.message}).`;
+  let selected = { label: "Bundled snapshot", catalog: payload };
+  const bundledDate = latestRelease(payload);
+  for (const response of responses) {
+    if (response.status !== "fulfilled") continue;
+    const candidate = response.value;
+    const candidateDate = latestRelease(candidate.catalog);
+    if (candidateDate < bundledDate || candidate.catalog.total < payload.total) continue;
+    const selectedDate = latestRelease(selected.catalog);
+    if (candidateDate > selectedDate || (candidateDate === selectedDate && candidate.catalog.total > selected.catalog.total) || selected.catalog === payload) {
+      selected = candidate;
     }
   }
+
+  hydrateData(selected.catalog, catalogStatus(selected.catalog, selected.label));
+  render();
 }
 
 function displayValue(value) {
@@ -802,7 +833,7 @@ function clearFileTypeFilters() {
 }
 
 function init() {
-  hydrateData(payload, `Bundled snapshot loaded: ${payload.total} records.`);
+  hydrateData(payload, catalogStatus(payload, "Bundled snapshot"));
   bindEvents();
   render();
   refreshFromLiveCsv();

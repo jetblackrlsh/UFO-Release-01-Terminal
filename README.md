@@ -4,12 +4,12 @@ PURSUE Release Terminal is a static web app for browsing the WAR UFO/UAP release
 
 The app is intentionally static. It has no backend, package manager, database, or tracking code. Open `index.html` directly or serve the folder from any static host.
 
-At runtime, the app starts from the bundled `data/releases.js` snapshot, then tries to refresh from the live WAR.gov PURSUE CSV at `https://www.war.gov/Portals/1/Interactive/2026/UFO/uap-data.csv`. If WAR.gov keeps that CSV CORS-accessible, future releases will appear on the static site without a redeploy. If the live refresh fails, the bundled snapshot remains usable.
+At runtime, the app starts from the bundled `data/releases.js` snapshot, then checks the official WAR.gov PURSUE CSV and [a public mirror of that CSV](https://github.com/abigailhaddad/ufo-releases). It displays the newest available catalog, its source, and the date of the latest indexed release. The bundled snapshot remains usable when both feeds are unavailable or behind it.
 
 ## What the App Does
 
-- Indexes 222 PURSUE records from Release 01 and Release 02 in the bundled snapshot.
-- Attempts a live static refresh from the WAR.gov CSV so later releases can appear automatically.
+- Includes 521 PURSUE records from Releases 01–08 in the bundled snapshot.
+- Checks both feeds when the terminal opens so later releases can appear without a redeploy.
 - Searches generated filenames, original filenames, agencies, dates, locations, tags, and preview text.
 - Filters by agency, file type, release date, incident date, and incident location.
 - Sorts by signal score, agency, location, incident date, generated filename, or file type.
@@ -86,7 +86,7 @@ A local server is recommended when testing embedded video behavior or browser se
 
 ## Data Notes
 
-The bundled data file is `data/releases.js`. It is generated from the WAR.gov PURSUE CSV and contains normalized metadata plus generated descriptive titles and filenames for browsing. This repository includes only the static app release, not the source PDFs, videos, or analysis exports.
+The bundled data file is `data/releases.js`. The current snapshot was generated from the [December 11, 2026 copy of the WAR.gov CSV](https://github.com/abigailhaddad/ufo-releases/blob/4e9a21bd4d90443e9e4b0aea982c4ed3e7c51de0/data/uap-csv.csv), which covers releases through November 20. The catalog contains metadata and descriptions with links to source files.
 
 Refresh the bundled snapshot with:
 
